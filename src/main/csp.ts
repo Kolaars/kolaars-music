@@ -15,7 +15,9 @@ export const CONTENT_SECURITY_POLICY = [
   // The official embeddable players ship their own scripts.
   "script-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://w.soundcloud.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: kmedia: https:",
+  // Covers may be remote, bundled, local sidecars, or served by the loopback
+  // fixture server used in tests (a different port, hence the explicit host).
+  "img-src 'self' data: blob: kmedia: https: http://127.0.0.1:*",
   "media-src 'self' blob: kmedia: https: http:",
   "font-src 'self' data:",
   "connect-src 'self' https: http:",

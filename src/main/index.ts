@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { EV } from '@shared/ipc'
 import { resolveLocale, setLocale } from '@shared/i18n'
+import { setArchiveBaseUrl } from '@shared/archive'
 import { registerMediaProtocol, registerMediaScheme } from './media'
 import { registerIpc } from './ipc'
 import { shutdownDiscordRpc } from './discordRpc'
@@ -25,6 +26,12 @@ import { configureUpdates, setAutoCheckEnabled, stopUpdates } from './updates'
 
 const isDev = !app.isPackaged
 const APP_ID = 'com.kolaars.music'
+
+/*
+ * Tests and staging can replace the public archive with a deterministic local
+ * fixture server. Read once, before any provider call; unset means archive.org.
+ */
+setArchiveBaseUrl(process.env.KOLAARS_ARCHIVE_BASE_URL)
 
 /*
  * Embedded provider players are started by an explicit click in the app. The

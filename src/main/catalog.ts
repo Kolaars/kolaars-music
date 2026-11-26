@@ -11,6 +11,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
+import { getArchiveBaseUrl } from '@shared/archive'
 import type { Track } from '@shared/types'
 
 export { deriveGenres } from '@shared/genres'
@@ -23,6 +24,20 @@ interface SeedFile {
 }
 
 let seedCache: Track[] | null = null
+
+/**
+ * Seed tracks carry absolute archive.org asset URLs. When a stand-in server is
+ * configured, point audio and artwork at it too; detail pages and licence links
+ * keep pointing at the real archive so attribution never becomes a lie.
+ */
+function rewriteAsset(url: string | null | undefined, base: string): string | null | undefined {
+  if (!url || !url.startsWith('https://archive.org/')) return url
+  const suffix = url.slice('https://archive.org'.length)
+  if (suffix.startsWith('/download/') || suffix.startsWith('/services/img/')) {
+    return `${base}${suffix}`
+  }
+  return url
+}
 
 function candidatePaths(): string[] {
   const candidates: string[] = []
@@ -49,7 +64,15 @@ export async function loadSeedCatalog(): Promise<Track[]> {
       const parsed = JSON.parse(text) as SeedFile
       const tracks = Array.isArray(parsed.tracks) ? parsed.tracks : []
       if (tracks.length > 0) {
-        seedCache = tracks.map((track) => ({ ...track, source: 'seed' as const }))
+        const base = getArchiveBaseUrl()
+        seedCache = tracks.map((track) => {
+          const next = { ...track, source: 'seed' as const }
+          if (base !== 'https://archive.org') {
+            next.streamUrl = rewriteAsset(next.streamUrl, base) ?? next.streamUrl
+            next.artwork = rewriteAsset(next.artwork, base) ?? next.artwork
+          }
+          return next
+        })
         return seedCache
       }
     } catch {

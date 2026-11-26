@@ -20,9 +20,12 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
+import { startFixtureServer } from './fixtures/server.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const keepOpen = process.argv.includes('--keep-open')
+/** Talk to the real archive.org instead of the deterministic fixture server. */
+const live = process.argv.includes('--live')
 const shotDir = process.argv.find((arg) => arg.startsWith('--screenshot='))?.slice('--screenshot='.length)
 const exe =
   process.argv.find((arg) => arg.startsWith('--exe='))?.slice('--exe='.length) ??
@@ -275,12 +278,18 @@ async function main() {
   const output = []
   let child = null
   let cdp = null
+  const fixtures = live ? null : await startFixtureServer()
+  if (fixtures) process.stdout.write(`  fixtures ${fixtures.origin}\n`)
 
   const launch = (port) => {
     child = spawn(exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`], {
       stdio: ['ignore', 'pipe', 'pipe'],
       // The packaged smoke test must never talk to GitHub on its own.
-      env: { ...process.env, KOLAARS_DISABLE_UPDATE_CHECK: '1' }
+      env: {
+        ...process.env,
+        KOLAARS_DISABLE_UPDATE_CHECK: '1',
+        ...(fixtures ? { KOLAARS_ARCHIVE_BASE_URL: fixtures.origin } : {})
+      }
     })
     child.stdout.on('data', (chunk) => output.push(String(chunk)))
     child.stderr.on('data', (chunk) => output.push(String(chunk)))
@@ -355,6 +364,7 @@ async function main() {
 
   const finish = async (code) => {
     await stop()
+    await fixtures?.close().catch(() => undefined)
     if (!keepOpen) {
       try {
         rmSync(userDataDir, { recursive: true, force: true })
@@ -395,35 +405,74 @@ async function main() {
       process.stdout.write(`${ok ? paint(32, '  ok  ') : paint(31, ' FAIL ')} ${name}\n`)
     }
 
-    /* A remote seed track, played by the real player. archive.org is outside
-     * our control, so a stream that never loads is reported as a note; if it
-     * does load, playback must actually advance. The offline path below is the
-     * deterministic hard requirement. */
+    if (fixtures) {
+      try {
+        await cdp.waitFor(
+          'the first card cover',
+          `(() => {
+            const image = document.querySelector('.card__art img')
+            return !!image && image.complete && image.naturalWidth > 0
+          })()`,
+          10_000
+        )
+        const cover = await cdp.evaluate(`(() => {
+          const image = document.querySelector('.card__art img')
+          return {
+            width: image?.naturalWidth ?? 0,
+            src: String(image?.currentSrc ?? image?.src ?? '').slice(0, 80)
+          }
+        })()`)
+        process.stdout.write(`${paint(32, '  ok  ')} fixture covers load in the packaged CSP (${cover.width}px)\n`)
+      } catch (error) {
+        failures.push(`fixture covers: ${error.message}`)
+        process.stdout.write(`${paint(31, ' FAIL ')} fixture covers load in the packaged CSP (${error.message})\n`)
+      }
+    }
+
+    /* A seed track played by the real player. With the fixture server this is a
+     * hard requirement; against archive.org it stays a note, because the
+     * archive is outside our control. The offline path below is deterministic
+     * either way. */
     try {
       let remote = null
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      const attempts = fixtures ? 2 : 3
+      for (let attempt = 1; attempt <= attempts; attempt++) {
         await cdp.evaluate(`document.querySelector('.card__play')?.click()`)
         await sleep(7_000)
         remote = await cdp.evaluate(AUDIO_STATE)
         if (remote.readyState >= 2 && remote.currentTime > 0) break
-        if (attempt < 3) {
-          process.stdout.write(`${paint(33, ' note ')} remote stream not ready, retrying (${attempt}/3)\n`)
+        if (attempt < attempts) {
+          process.stdout.write(
+            `${paint(33, ' note ')} seed stream not ready, retrying (${attempt}/${attempts})\n`
+          )
           await cdp.send('Page.reload')
           await cdp.waitFor('the seed catalog', "document.querySelectorAll('.card').length > 0", 40_000)
           await sleep(1_000)
         }
       }
-      process.stdout.write(`  ..  remote playback: ${JSON.stringify(remote)}\n`)
+      process.stdout.write(`  ..  seed playback: ${JSON.stringify(remote)}\n`)
       if (remote.readyState >= 2 && remote.currentTime > 0) {
-        if (!/^https?:/.test(String(remote.src ?? ''))) failures.push(`remote track src looks wrong (${remote.src})`)
-        process.stdout.write(`${paint(32, '  ok  ')} a remote seed track plays from archive.org\n`)
+        if (!/^https?:/.test(String(remote.src ?? ''))) failures.push(`track src looks wrong (${remote.src})`)
+        if (fixtures && !String(remote.src ?? '').startsWith(fixtures.origin)) {
+          failures.push(`the seed track did not use the fixture server (${remote.src})`)
+        }
+        process.stdout.write(
+          `${paint(32, '  ok  ')} a seed track plays from ${fixtures ? 'the fixture server' : 'archive.org'}\n`
+        )
+      } else if (fixtures) {
+        failures.push(
+          `the fixture seed track never played (readyState ${remote.readyState}, error ${JSON.stringify(remote.error)})`
+        )
+        process.stdout.write(
+          `${paint(31, ' FAIL ')} the fixture seed track never played (readyState ${remote.readyState}, error ${JSON.stringify(remote.error)})\n`
+        )
       } else {
         process.stdout.write(
           `${paint(33, ' note ')} archive.org stream unavailable (readyState ${remote.readyState}, error ${JSON.stringify(remote.error)}) — skipping\n`
         )
       }
     } catch (error) {
-      failures.push(`remote playback: ${error.message}`)
+      failures.push(`seed playback: ${error.message}`)
     }
 
     /* Local import: tags via `music-metadata`, then playback over kmedia://. */

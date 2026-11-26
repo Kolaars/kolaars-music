@@ -11,15 +11,49 @@
  *   metadata ..... https://archive.org/metadata/<identifier>
  *   audio ........ https://archive.org/download/<identifier>/<file>
  *   cover ........ https://archive.org/services/img/<identifier>
+ *
+ * `setArchiveBaseUrl` points the provider at a deterministic stand-in server
+ * for tests and staging. The default is the real archive, and the Android
+ * build never calls the setter.
  */
 
 import { fetchJson } from './net'
 import type { ArchiveCollection, SearchQuery, SearchResultPage, Track } from './types'
 
-const SEARCH_ENDPOINT = 'https://archive.org/advancedsearch.php'
-const METADATA_ENDPOINT = 'https://archive.org/metadata/'
-const DOWNLOAD_ENDPOINT = 'https://archive.org/download/'
-const THUMB_ENDPOINT = 'https://archive.org/services/img/'
+const ARCHIVE_ORIGIN = 'https://archive.org'
+let archiveBaseUrl = ARCHIVE_ORIGIN
+
+/**
+ * Overrides the origin used for search, metadata, audio and covers.
+ *
+ * Only `http(s)` origins are accepted; anything malformed keeps the real
+ * archive. The metadata cache is cleared so a URL switch takes effect at once.
+ */
+export function setArchiveBaseUrl(value: string | null | undefined): void {
+  const raw = String(value ?? '').trim().replace(/\/+$/, '')
+  if (!raw) {
+    archiveBaseUrl = ARCHIVE_ORIGIN
+  } else {
+    try {
+      const parsed = new URL(raw)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('unsupported protocol')
+      }
+      archiveBaseUrl = parsed.toString().replace(/\/+$/, '')
+    } catch {
+      archiveBaseUrl = ARCHIVE_ORIGIN
+    }
+  }
+  metadataCache.clear()
+}
+
+export function getArchiveBaseUrl(): string {
+  return archiveBaseUrl
+}
+
+function archiveEndpoint(path: string): string {
+  return `${archiveBaseUrl}${path}`
+}
 
 /* ------------------------------------------------------------------ */
 /* Curated shelves                                                     */
@@ -350,11 +384,11 @@ function licenseLabel(url: string): string {
 
 /** Public, directly streamable URL for one file inside an item. */
 export function archiveFileUrl(identifier: string, fileName: string): string {
-  return `${DOWNLOAD_ENDPOINT}${encodeURIComponent(identifier)}/${encodeURIComponent(fileName)}`
+  return `${archiveEndpoint('/download/')}${encodeURIComponent(identifier)}/${encodeURIComponent(fileName)}`
 }
 
 export function archiveCoverUrl(identifier: string): string {
-  return `${THUMB_ENDPOINT}${encodeURIComponent(identifier)}`
+  return `${archiveEndpoint('/services/img/')}${encodeURIComponent(identifier)}`
 }
 
 export function archivePageUrl(identifier: string): string {
@@ -393,7 +427,7 @@ export async function fetchArchiveMetadata(identifier: string): Promise<ArchiveM
   const promise = (async (): Promise<ArchiveMetadata | null> => {
     try {
       const data = await fetchJson<ArchiveMetadata>(
-        `${METADATA_ENDPOINT}${encodeURIComponent(identifier)}`,
+        `${archiveEndpoint('/metadata/')}${encodeURIComponent(identifier)}`,
         { timeoutMs: 25_000 }
       )
       if (!data || !data.files) throw new Error('Item has no files')
@@ -517,9 +551,10 @@ export async function searchArchive(query: SearchQuery): Promise<SearchResultPag
   params.set('output', 'json')
   params.append('sort[]', 'downloads desc')
 
-  const data = await fetchJson<ArchiveSearchResponse>(`${SEARCH_ENDPOINT}?${params.toString()}`, {
-    timeoutMs: 30_000
-  })
+  const data = await fetchJson<ArchiveSearchResponse>(
+    `${archiveEndpoint('/advancedsearch.php')}?${params.toString()}`,
+    { timeoutMs: 30_000 }
+  )
   const docs = data?.response?.docs ?? []
   const total = data?.response?.numFound ?? 0
 

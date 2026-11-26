@@ -212,16 +212,19 @@ npm run smoke       # сборка + автоматический тест ин�
 | `npm run start` | Просмотр production-сборки через `electron-vite preview`. |
 | `npm run build` | Сборка main, preload и renderer в каталог `out/`. |
 | `npm run typecheck` | Проверка типов (`typecheck:node` + `typecheck:web`). |
-| `npm test` | Все юнит-проверки без Electron (`test:tracklist`, `test:covers`, `test:names`, `test:range`, `test:discord`, `test:tags`, `test:i18n`). |
+| `npm test` | Все юнит-проверки без Electron (`test:tracklist`, `test:covers`, `test:names`, `test:range`, `test:fixtures`, `test:discord`, `test:tags`, `test:i18n`, `test:updates`). |
 | `npm run test:tracklist` | Юнит-проверки разбора списков треков и экспорта плейлистов. |
 | `npm run test:covers` | Юнит-проверки поиска обложек рядом с аудиофайлом. |
 | `npm run test:names` | Юнит-проверки восстановления символов, запрещённых в именах файлов. |
 | `npm run test:range` | Юнит-проверки разбора `Range`-заголовков для `kmedia://` (перемотка локальных файлов). |
+| `npm run test:fixtures` | Проверка локального fixture-сервера: формы ответов архива, `Range`, обложки и режимы ошибок. |
 | `npm run test:discord` | Юнит-проверки кнопок Discord Rich Presence и правил доступа к ним. |
 | `npm run test:tags` | Юнит-проверки чтения тегов и обложек из аудиофайлов. |
 | `npm run test:i18n` | Проверка полноты английского словаря, placeholder'ов и отсутствия кириллицы. |
-| `npm run smoke` | Сборка + автоматический smoke-тест интерфейса. |
-| `npm run smoke:packaged` | Smoke-тест **упакованного** приложения из `release/win-unpacked`. |
+| `npm run smoke` | Сборка + smoke-тест интерфейса на локальном fixture-сервере, без зависимости от Internet Archive. |
+| `npm run smoke:packaged` | Smoke-тест **упакованного** приложения из `release/win-unpacked`; тоже на fixture-сервере. |
+| `npm run smoke:live` | Сборка + smoke-тест против настоящего Internet Archive (отдельный opt-in прогон). |
+| `npm run smoke:live:packaged` | Smoke-тест упакованного приложения против настоящего Internet Archive. |
 | `npm run tools:seed` | Готовит офлайн-кэш инструментов упаковки (запускается автоматически перед `pack`/`dist`). |
 | `npm run pack` | Сборка и упаковка распакованного приложения в `release/win-unpacked`. |
 | `npm run dist` | Дистрибутив по умолчанию (NSIS + portable). |
@@ -236,16 +239,17 @@ npm run smoke       # сборка + автоматический тест ин�
 | `node scripts/generate-icons.mjs` | Перерисовывает иконки приложения в `resources/`. |
 | `node scripts/build-seed-catalog.mjs [--per-shelf 24]` | Пересобирает `data/seed-catalog.json` из живых запросов Internet Archive. |
 | `node scripts/fetch-builder-tools.mjs [--all] [--list]` | Готовит офлайн-кэш `electron-builder`. |
-| `node scripts/smoke.mjs [--screenshot=DIR] [--keep-open]` | Smoke-тест по CDP; сохраняет экраны интерфейса. |
-| `node scripts/smoke-packaged.mjs [--exe=PATH] [--screenshot=DIR]` | Smoke-тест собранного приложения (asar, `kmedia://`, локальный импорт, перезапуск на том же профиле). |
+| `node scripts/fixtures/server.mjs [--port=PORT]` | Поднимает детерминированный локальный заменитель Internet Archive для тестов. |
+| `node scripts/smoke.mjs [--live] [--screenshot=DIR] [--keep-open]` | Smoke-тест по CDP; по умолчанию на fixture-сервере, с `--live` — на настоящем архиве. |
+| `node scripts/smoke-packaged.mjs [--live] [--exe=PATH] [--screenshot=DIR]` | Smoke-тест собранного приложения (asar, `kmedia://`, локальный импорт, перезапуск на том же профиле). |
 
 ---
 
 ## Сборка дистрибутивов
 
 ```powershell
-npm run dist:portable   # release/kolaars-music-1.3.3-portable.exe
-npm run dist:nsis       # release/kolaars-music-1.3.3-setup.exe
+npm run dist:portable   # release/kolaars-music-1.3.4-portable.exe
+npm run dist:nsis       # release/kolaars-music-1.3.4-setup.exe
 ```
 
 Конфигурация упаковки — `electron-builder.yml`: установщик NSIS и портативная версия для
@@ -315,7 +319,7 @@ M3U, нормализацию для сопоставления и кругов�
 протоколу Chrome DevTools и проверяет, что интерфейс действительно поднялся: оболочка, меню,
 подборки, воспроизведение по клику на карточку, транспорт, панель текста, панель очереди,
 экран «Сейчас играет», переходы по маршрутам, создание плейлиста, поиск по встроенному
-сборнику текстов, живой поиск в Internet Archive и импорт папки без тегов с обложками
+сборнику текстов, поиск по открытому архиву и импорт папки без тегов с обложками
 отдельными файлами, восстановлением «?» в имени и пропуском второго формата той же песни.
 Отдельный раздел проверяет текст и большой экран, нажимая по интерфейсу настоящей мышью через
 CDP: программный `click()` не порождает `pointerdown` и не поймал бы часть этих ошибок.
@@ -329,6 +333,21 @@ node scripts/smoke.mjs --screenshot=docs/screenshots   # сохранить эк
 node scripts/smoke.mjs --keep-open                       # не закрывать окно после теста
 ```
 
+По умолчанию smoke-скрипты поднимают `scripts/fixtures/server.mjs` на свободном порту
+loopback и передают его адрес приложению через `KOLAARS_ARCHIVE_BASE_URL`. Сервер отвечает
+теми же формами, что archive.org: поиск, метаданные, WAV с поддержкой `Range` и PNG-обложки.
+Поэтому `npm test`, `npm run smoke` и `npm run smoke:packaged` не зависят от доступности
+Internet Archive. Реальные запросы остаются отдельным opt-in прогоном:
+
+```powershell
+npm run smoke:live              # исходники против настоящего archive.org
+npm run smoke:live:packaged     # упакованное приложение против archive.org
+```
+
+Сервер можно запустить и вручную: `node scripts/fixtures/server.mjs --port=8080`.
+Для проверки повторов и таймаутов у него есть режимы ошибок: `?__fail=429`,
+`?__fail=500`, `?__fail=bad-json`, `?__fail=timeout` и задержка `?__delay=250`.
+
 Отдельно проверяется то, что не может проверить запуск из исходников, — сам
 **упакованный** артефакт. `npm run smoke:packaged` открывает `release/win-unpacked`, убеждается,
 что интерфейс загрузился из `app.asar`, что `music-metadata` разрешается из распакованного
@@ -336,6 +355,8 @@ node scripts/smoke.mjs --keep-open                       # не закрыват
 привилегированная схема `kmedia://` действительно проигрывает локальный файл и позволяет
 перематывать его в любую точку, а затем закрывает приложение и открывает его снова на том же
 профиле: обложка рядом с файлом обязана отрисоваться, а звук — играть и перематываться.
+В fixture-режиме дополнительно обязательны воспроизведение seed-трека и загрузка обложек с
+локального сервера — это проверяет и CSP, и переписывание ссылок встроенного каталога.
 
 ```powershell
 npm run pack                    # собрать release/win-unpacked
@@ -456,8 +477,9 @@ in Russian and English; Russian is the default, and Settings can follow the oper
 npm install
 npm run dev            # development with HMR
 npm run typecheck      # type-check main/preload and renderer
-npm run test:tracklist # unit checks for the track-list parser and exporters
-npm run smoke          # build + automated CDP smoke test
+npm test               # all unit checks, including the fixture-server contract
+npm run smoke          # build + CDP smoke test on the local fixture server
+npm run smoke:live     # optional: the same smoke test against the real archive
 npm run smoke:packaged # verify the packaged artefact in release/win-unpacked
 npm run dist:portable  # portable Windows .exe  → release/
 npm run dist:nsis      # NSIS installer          → release/
@@ -482,6 +504,8 @@ npm run dist:nsis      # NSIS installer          → release/
   renderer and the native menu. Switch language under **Settings → Appearance**, or let it
   follow the OS; no restart is needed. `npm run test:i18n` keeps the English dictionary in
   sync with the Russian source strings.
+* Tests and smoke runs use a deterministic local stand-in for the Internet Archive
+  (`scripts/fixtures/server.mjs`); the real archive is opt-in via `npm run smoke:live`.
 * The packaged UI is served by a built-in HTTP server bound to **`127.0.0.1` only**
   (ports 41723–41727). Official YouTube embeds need a normal HTTP origin and referrer;
   a `file://` page is rejected with error 153. The server exposes nothing but the app's

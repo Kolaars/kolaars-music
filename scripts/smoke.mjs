@@ -23,11 +23,14 @@ import { createRequire } from 'node:module'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { startFixtureServer } from './fixtures/server.mjs'
 
 const require = createRequire(import.meta.url)
 const root = path.resolve(import.meta.dirname, '..')
 const electronBinary = require('electron')
 const keepOpen = process.argv.includes('--keep-open')
+/** Talk to the real archive.org instead of the deterministic fixture server. */
+const live = process.argv.includes('--live')
 const shotDir = process.argv.find((arg) => arg.startsWith('--screenshot='))?.slice('--screenshot='.length)
 
 const PORT = Number(process.env.SMOKE_PORT ?? 9333)
@@ -209,7 +212,7 @@ class Cdp {
 /* Launch                                                             */
 /* ------------------------------------------------------------------ */
 
-function launch() {
+function launch(archiveBaseUrl, output) {
   mkdirSync(userDataDir, { recursive: true })
   const child = spawn(
     electronBinary,
@@ -220,16 +223,16 @@ function launch() {
         ...process.env,
         ELECTRON_ENABLE_LOGGING: '1',
         // Keep the smoke run deterministic: no GitHub version check mid-test.
-        KOLAARS_DISABLE_UPDATE_CHECK: '1'
+        KOLAARS_DISABLE_UPDATE_CHECK: '1',
+        ...(archiveBaseUrl ? { KOLAARS_ARCHIVE_BASE_URL: archiveBaseUrl } : {})
       },
       stdio: ['ignore', 'pipe', 'pipe']
     }
   )
 
-  const output = []
   child.stdout.on('data', (chunk) => output.push(String(chunk)))
   child.stderr.on('data', (chunk) => output.push(String(chunk)))
-  return { child, output }
+  return child
 }
 
 async function findTarget() {
@@ -490,7 +493,10 @@ const INTERACTIONS = [
 /* ------------------------------------------------------------------ */
 
 async function main() {
-  const { child, output } = launch()
+  const fixtures = live ? null : await startFixtureServer()
+  if (fixtures) process.stdout.write(`  fixtures ${fixtures.origin}\n`)
+  const output = []
+  let child = launch(fixtures?.origin, output)
   let cdp
   const failures = []
 
@@ -500,6 +506,7 @@ async function main() {
     } catch {
       /* ignore */
     }
+    await fixtures?.close().catch(() => undefined)
     if (!keepOpen) {
       await sleep(400)
       if (child.exitCode === null) {
@@ -516,7 +523,21 @@ async function main() {
   }
 
   try {
-    const target = await findTarget()
+    let target
+    try {
+      target = await findTarget()
+    } catch (error) {
+      /* Electron occasionally starts but never publishes its devtools endpoint:
+       * a busy machine or an antivirus scan can push it past the deadline even
+       * though the process is alive. One clean relaunch is cheaper than failing
+       * a release check on that race. */
+      if (child.exitCode !== null) throw error
+      process.stdout.write(`${paint(33, ' note ')} ${error.message}; relaunching once\n`)
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      await sleep(1_000)
+      child = launch(fixtures?.origin, output)
+      target = await findTarget()
+    }
     cdp = await connect(target.webSocketDebuggerUrl)
 
     /* The window is launched from a background process. Windows is allowed to
@@ -594,6 +615,33 @@ async function main() {
     await cdp.waitFor('the seed catalog', "document.querySelectorAll('.card').length > 0", 30_000)
     // Give the live archive.org upgrade a moment; a failure here is not fatal.
     await sleep(1_500)
+
+    /* The fixture server also proves that cross-origin loopback artwork passes
+     * the packaged CSP. Without it, a failed cover is only a console message,
+     * and the smoke test deliberately ignores those. */
+    if (!live) {
+      try {
+        await cdp.waitFor(
+          'the first card cover to load',
+          `(() => {
+            const image = document.querySelector('.card__art img')
+            return !!image && image.complete && image.naturalWidth > 0
+          })()`,
+          10_000
+        )
+        const cover = await cdp.evaluate(`(() => {
+          const image = document.querySelector('.card__art img')
+          return {
+            width: image?.naturalWidth ?? 0,
+            src: String(image?.currentSrc ?? image?.src ?? '').slice(0, 80)
+          }
+        })()`)
+        process.stdout.write(`${paint(32, '  ok  ')} fixture covers load through the CSP (${cover.width}px)\n`)
+      } catch (error) {
+        failures.push(`fixture covers: ${error.message}`)
+        process.stdout.write(`${paint(31, ' FAIL ')} fixture covers load through the CSP (${error.message})\n`)
+      }
+    }
 
     for (const check of CHECKS) {
       let ok = false
@@ -730,9 +778,9 @@ async function main() {
       process.stdout.write(`${paint(31, ' FAIL ')} the lyrics sources tab (${error.message})\n`)
     }
 
-    /* The archive.org round trip needs the network, so this asserts the UI
-     * settles one way or the other (results or a clear empty state) rather than
-     * spinning on a skeleton forever. */
+    /* With the fixture server the round trip is deterministic; against the real
+     * archive it still asserts only that the UI settles (results or a clear
+     * empty state) rather than spinning on a skeleton forever. */
     try {
       await cdp.evaluate(`(() => {
         const items = [...document.querySelectorAll('.navitem')]
@@ -759,12 +807,23 @@ async function main() {
         )
         process.stdout.write(`${paint(32, '  ok  ')} archive search returned ${rows} rows\n`)
         if (rows === 0) failures.push('archive search rendered no rows')
-      } else {
+        else if (!live && rows < 4) {
+          failures.push(`the fixture search returned only ${rows} rows; four are needed below`)
+        }
+      } else if (live) {
         const text = await cdp.evaluate(
           `document.querySelector('.page--search .empty')?.textContent ?? ''`
         )
         process.stdout.write(
           `${paint(33, ' note ')} archive search settled on an empty state: ${text.slice(0, 90)}\n`
+        )
+      } else {
+        const text = await cdp.evaluate(
+          `document.querySelector('.page--search .empty')?.textContent ?? ''`
+        )
+        failures.push(`the fixture search rendered no rows: ${text.slice(0, 120)}`)
+        process.stdout.write(
+          `${paint(31, ' FAIL ')} the fixture search rendered no rows: ${text.slice(0, 90)}\n`
         )
       }
     } catch (error) {
