@@ -96,6 +96,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Electron downloads its runtime lazily on first `require('electron')`.
+      # `electron-builder` reads `node_modules/electron/dist` directly, so make
+      # sure the binary is there before packaging.
+      - name: Install Electron runtime
+        run: node -e "require('electron')"
+
       - name: Build installers
         run: npm run dist:win
 

@@ -552,6 +552,17 @@ async function main() {
     }
     cdp = await connect(target.webSocketDebuggerUrl)
 
+    /* Hosted Windows runners often have "show animations" switched off, which
+     * Chromium reports as prefers-reduced-motion: reduce. The application then
+     * correctly stops decorative animation, including the big-screen grain.
+     * These checks are about the animation itself, so ask the page for the
+     * ordinary setting and keep the run independent of the host desktop. */
+    await cdp
+      .send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+      })
+      .catch(() => undefined)
+
     /* The window is launched from a background process. Windows is allowed to
      * deny it the foreground, and an unfocused/occluded Chromium window can
      * drop synthetic mouse input entirely. Restore and activate it up front;
@@ -1519,12 +1530,17 @@ async function main() {
         )
         const flickers = await cdp.evaluate(`(async () => {
           const canvas = document.querySelector('.nowplaying__grain')
-          if (!canvas) return false
+          if (!canvas) return { changed: false, missing: true }
           const first = canvas.toDataURL()
           await new Promise((resolve) => setTimeout(resolve, 300))
-          return canvas.toDataURL() !== first
+          return {
+            changed: canvas.toDataURL() !== first,
+            hidden: document.hidden,
+            visibility: document.visibilityState,
+            reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          }
         })()`)
-        report(Boolean(flickers), 'the grain animates')
+        report(Boolean(flickers?.changed), 'the grain animates', JSON.stringify(flickers))
         if (shotDir) {
           mkdirSync(shotDir, { recursive: true })
           const art = await cdp.box('.nowplaying__artwrap')
