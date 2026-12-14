@@ -64,6 +64,7 @@ export const CH = {
   sourcesClearCredential: 'sources:clear-credential',
   sourcesSearch: 'sources:search',
   sourcesResolve: 'sources:resolve',
+  sourcesImportPlaylist: 'sources:import-playlist',
 
   /* local files */
   localPickFiles: 'local:pick-files',

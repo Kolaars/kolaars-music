@@ -1182,3 +1182,18 @@
 .sources__search {
   margin-bottom: 14px;
 }
+
+.sources__import {
+  margin-bottom: 18px;
+}
+
+.sources__import .sources__keyform .input {
+  width: 320px;
+}
+
+.sources__import-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+}

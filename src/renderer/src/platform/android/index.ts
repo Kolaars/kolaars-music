@@ -753,7 +753,8 @@ export function createAndroidApi(): KolaarsApi {
       clearCredential: async (_provider: ExternalProvider) =>
         notYet(t('Ключи YouTube и SoundCloud')),
       search: async (_query: SourceSearchQuery) => notYet(t('Поиск по внешним источникам')),
-      resolve: async (_trackId: string) => notYet(t('Внешние источники'))
+      resolve: async (_trackId: string) => notYet(t('Внешние источники')),
+      importPlaylist: async () => notYet(t('Импорт плейлиста YouTube'))
     },
 
     local: {

@@ -165,6 +165,23 @@ export interface SourceSearchQuery extends SearchQuery {
   provider: ExternalProvider
 }
 
+/**
+ * A playlist fetched from an external provider and ready to be saved locally.
+ *
+ * The tracks keep their provider reference: playback still happens in the
+ * official embedded player, never through a stream URL extracted by the app.
+ */
+export interface SourcePlaylistImport {
+  provider: ExternalProvider
+  /** Provider-side playlist id. */
+  id: string
+  title: string
+  author: string | null
+  tracks: Track[]
+  /** True when the playlist was longer than the importer's safety cap. */
+  truncated: boolean
+}
+
 /* ------------------------------------------------------------------ */
 /* Lyrics                                                              */
 /* ------------------------------------------------------------------ */

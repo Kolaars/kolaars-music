@@ -29,3 +29,45 @@ export function youtubeMusicSearchUrl(query: string): string | null {
   if (!trimmed) return null
   return `https://music.youtube.com/search?q=${encodeURIComponent(trimmed)}`
 }
+
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com'
+])
+const PLAYLIST_ID = /^[\w-]{10,100}$/
+
+/**
+ * Extracts a playlist id from a YouTube or YouTube Music playlist link.
+ *
+ * The import is deliberately narrow: only a `/playlist?list=…` page or a bare
+ * playlist id is accepted. A watch link can carry a `list` parameter for an
+ * auto-generated radio mix, which is not a playlist the user chose to keep.
+ *
+ * The scheme may be omitted, because copied links often lose it; the provider
+ * request itself always goes over https.
+ */
+export function parseYouTubePlaylistUrl(raw: string): string | null {
+  const input = String(raw ?? '').trim()
+  if (!input) return null
+  if (PLAYLIST_ID.test(input)) return input
+
+  let url: URL
+  try {
+    url = new URL(input)
+  } catch {
+    try {
+      url = new URL(`https://${input}`)
+    } catch {
+      return null
+    }
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  if (!YOUTUBE_HOSTS.has(url.hostname.toLowerCase())) return null
+  if (url.pathname.replace(/\/+$/, '') !== '/playlist') return null
+
+  const id = url.searchParams.get('list')?.trim() ?? ''
+  return PLAYLIST_ID.test(id) ? id : null
+}

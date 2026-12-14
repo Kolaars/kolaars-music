@@ -137,6 +137,12 @@ interface AppState {
   /** Fetches any of `ids` that the catalog does not know about yet. */
   resolveTracks: (ids: string[]) => Promise<void>
 
+  /**
+   * Keeps an external track in the library without favouriting it or adding
+   * it to a playlist. The provider link survives restarts; playback still
+   * happens in the service's official player.
+   */
+  addToLibrary: (track: Track) => Promise<void>
   toggleFavorite: (trackId: string) => Promise<void>
   refreshLibrary: () => Promise<void>
   removeTrack: (trackId: string) => Promise<void>
@@ -461,6 +467,20 @@ export const useApp = create<AppState>((set, get) => ({
     ])
     const found = [...archived, ...external].filter((track): track is Track => Boolean(track))
     if (found.length > 0) get().cacheTracks(found)
+  },
+
+  addToLibrary: async (track) => {
+    if (get().userTracks.some((item) => item.id === track.id)) return
+    try {
+      await api.library.addTrack(track)
+      await get().refreshLibrary()
+      get().toast(t('Трек добавлен в библиотеку'), 'success')
+    } catch (error) {
+      get().toast(
+        t('Не удалось добавить трек в библиотеку: {0}', { 0: errorMessage(error) }),
+        'error'
+      )
+    }
   },
 
   toggleFavorite: async (trackId) => {

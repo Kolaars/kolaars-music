@@ -13,7 +13,7 @@
  */
 
 import { fetchJson } from '../http'
-import type { SearchResultPage, SourceSearchQuery, Track } from '@shared/types'
+import type { SearchResultPage, SourcePlaylistImport, SourceSearchQuery, Track } from '@shared/types'
 import { t } from '@shared/i18n'
 
 const API = 'https://www.googleapis.com/youtube/v3'
@@ -46,6 +46,15 @@ interface YouTubeVideoItem {
   snippet?: YouTubeSnippet
   contentDetails?: { duration?: string }
   status?: YouTubeVideoStatus
+}
+
+interface YouTubePlaylistItem {
+  snippet?: YouTubeSnippet & { resourceId?: { videoId?: string } }
+  contentDetails?: { videoId?: string }
+}
+
+interface YouTubePlaylistHeader {
+  snippet?: { title?: string; channelTitle?: string }
 }
 
 interface YouTubeListResponse<T> {
@@ -200,6 +209,12 @@ function friendlyYouTubeError(error: unknown): never {
   throw error instanceof Error ? error : new Error(message)
 }
 
+function friendlyPlaylistError(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/HTTP 404/.test(message)) throw new Error(t('Плейлист не найден, закрыт или удалён'))
+  return friendlyYouTubeError(error)
+}
+
 /* ------------------------------------------------------------------ */
 /* Page tokens                                                         */
 /* ------------------------------------------------------------------ */
@@ -317,4 +332,105 @@ export async function fetchYouTubeTrack(apiKey: string, videoId: string): Promis
   ).catch((error: unknown) => friendlyYouTubeError(error))
   const item = data.items?.[0]
   return item ? trackFromVideo(item) : null
+}
+
+/** Safety cap for a single playlist import (five API pages of 50 items). */
+export const YOUTUBE_PLAYLIST_IMPORT_MAX = 250
+
+/**
+ * Reads a public YouTube playlist into regular external tracks.
+ *
+ * Only metadata is fetched through the official Data API — `playlists.list`,
+ * `playlistItems.list` and `videos.list` cost one quota unit per request, so
+ * even a full 250-item import stays well below one search. Playback remains in
+ * the embedded IFrame Player; nothing is downloaded.
+ */
+export async function importYouTubePlaylist(
+  apiKey: string,
+  playlistId: string
+): Promise<SourcePlaylistImport> {
+  const id = String(playlistId ?? '').trim()
+  if (!/^[\w-]{10,100}$/.test(id)) {
+    throw new Error(t('Некорректная ссылка на плейлист YouTube'))
+  }
+
+  const header = await fetchJson<YouTubeListResponse<YouTubePlaylistHeader>>(
+    `${API}/playlists?` +
+      new URLSearchParams({
+        part: 'snippet',
+        id,
+        key: apiKey,
+        fields: 'items(snippet(title,channelTitle))'
+      })
+  ).catch(friendlyPlaylistError)
+  const meta = header.items?.[0]?.snippet
+  if (!meta) throw new Error(t('Плейлист не найден, закрыт или удалён'))
+
+  const ids: string[] = []
+  let pageToken: string | undefined
+  let truncated = false
+  // The item cap already bounds normal playlists; this page cap also protects
+  // against a broken token loop when a playlist's entries have no video ids.
+  for (let pageIndex = 0; ; pageIndex++) {
+    if (pageIndex >= 10) {
+      truncated = true
+      break
+    }
+    const params = new URLSearchParams({
+      part: 'snippet,contentDetails',
+      playlistId: id,
+      maxResults: '50',
+      key: apiKey,
+      fields: 'items(snippet(resourceId/videoId),contentDetails(videoId)),nextPageToken'
+    })
+    if (pageToken) params.set('pageToken', pageToken)
+    const page = await fetchJson<YouTubeListResponse<YouTubePlaylistItem>>(
+      `${API}/playlistItems?${params}`
+    ).catch(friendlyPlaylistError)
+    for (const item of page.items ?? []) {
+      const videoId = item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId
+      if (videoId) ids.push(videoId)
+    }
+    pageToken = page.nextPageToken
+    if (ids.length >= YOUTUBE_PLAYLIST_IMPORT_MAX) {
+      truncated = Boolean(pageToken)
+      break
+    }
+    if (!pageToken) break
+  }
+
+  const selected = ids.slice(0, YOUTUBE_PLAYLIST_IMPORT_MAX)
+  if (selected.length === 0) throw new Error(t('В плейлисте нет доступных видео'))
+
+  const tracks: Track[] = []
+  for (let offset = 0; offset < selected.length; offset += 50) {
+    const chunk = selected.slice(offset, offset + 50)
+    const details = await fetchJson<YouTubeListResponse<YouTubeVideoItem>>(
+      `${API}/videos?` +
+        new URLSearchParams({
+          part: 'snippet,contentDetails,status',
+          id: chunk.join(','),
+          key: apiKey,
+          fields:
+            'items(id,snippet(title,channelTitle,publishedAt,tags,thumbnails),contentDetails(duration),status(embeddable))'
+        })
+    ).catch(friendlyPlaylistError)
+    const byId = new Map((details.items ?? []).map((item) => [item.id, item]))
+    for (const videoId of chunk) {
+      const item = byId.get(videoId)
+      const track = item ? trackFromVideo(item) : null
+      if (track) tracks.push(track)
+    }
+  }
+
+  if (tracks.length === 0) throw new Error(t('В плейлисте нет доступных видео'))
+
+  return {
+    provider: 'youtube',
+    id,
+    title: meta.title?.trim() || t('Плейлист YouTube'),
+    author: meta.channelTitle?.trim() || null,
+    tracks,
+    truncated
+  }
 }

@@ -76,6 +76,10 @@ export function SourcesView(): JSX.Element {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const [playlistUrl, setPlaylistUrl] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
+
   const pageSize = 24
   const providerInfo = PROVIDERS[provider]
   const configured = status?.[provider]?.configured ?? false
@@ -141,6 +145,8 @@ export function SourcesView(): JSX.Element {
     setHasMore(false)
     setError(null)
     setKeyDraft('')
+    setPlaylistUrl('')
+    setImportError(null)
   }
 
   /* -------------------------- credentials ------------------------- */
@@ -171,6 +177,60 @@ export function SourcesView(): JSX.Element {
       toast(errorMessage(reason), 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  /* -------------------------- playlist import ---------------------- */
+
+  const importPlaylist = async (): Promise<void> => {
+    const value = playlistUrl.trim()
+    if (!value || importing) return
+    setImporting(true)
+    setImportError(null)
+    try {
+      const imported = await api.sources.importPlaylist('youtube', value)
+      if (imported.tracks.length === 0) {
+        setImportError(t('В плейлисте нет доступных видео'))
+        return
+      }
+
+      // Playlists store ids only, so the external tracks have to be saved
+      // first; otherwise they would vanish on the next restart.
+      const stored = await Promise.all(
+        imported.tracks.map((track) =>
+          api.library.addTrack(track).then(
+            () => track,
+            () => null
+          )
+        )
+      )
+      const tracks = stored.filter((track): track is Track => track !== null)
+      if (tracks.length === 0) {
+        setImportError(t('Не удалось сохранить треки плейлиста в библиотеку'))
+        return
+      }
+
+      const state = useApp.getState()
+      await state.refreshLibrary()
+      const playlist = await state.createPlaylist(imported.title, tracks)
+      if (!playlist) return
+
+      setPlaylistUrl('')
+      const saved = t('Плейлист «{0}» сохранён: {1}', {
+        0: playlist.name,
+        1: trackCountLabel(tracks.length)
+      })
+      toast(
+        imported.truncated
+          ? `${saved} ${t('Список длиннее лимита импорта — сохранена только первая часть.')}`
+          : saved,
+        'success'
+      )
+      state.setRoute({ name: 'playlist', id: playlist.id })
+    } catch (reason) {
+      setImportError(errorMessage(reason))
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -328,6 +388,54 @@ export function SourcesView(): JSX.Element {
               </button>
             ) : null}
           </div>
+
+          {provider === 'youtube' && canSearch ? (
+            <section className="panel sources__import">
+              <div className="panel__body">
+                <div className="sources__row sources__row--key">
+                  <div className="sources__rowtext">
+                    <span className="field__label">{t('Импорт плейлиста по ссылке')}</span>
+                    <span className="field__hint">
+                      {t('Вставьте ссылку вида youtube.com/playlist?list=… — треки попадут в новый плейлист и библиотеку. Звук по-прежнему играет официальный плеер.')}
+                    </span>
+                  </div>
+                  <div className="sources__keyform">
+                    <input
+                      className="input"
+                      type="url"
+                      spellCheck={false}
+                      autoComplete="off"
+                      maxLength={500}
+                      value={playlistUrl}
+                      placeholder={t('https://www.youtube.com/playlist?list=…')}
+                      aria-label={t('Ссылка на плейлист YouTube')}
+                      disabled={importing}
+                      onChange={(event) => {
+                        setPlaylistUrl(event.target.value)
+                        setImportError(null)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') void importPlaylist()
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      disabled={importing || playlistUrl.trim().length === 0}
+                      onClick={() => void importPlaylist()}
+                    >
+                      {importing ? t('Загружаем…') : t('Импортировать')}
+                    </button>
+                  </div>
+                </div>
+                {importError ? (
+                  <p className="sources__import-error" role="alert">
+                    {importError}
+                  </p>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
 
           {!canSearch ? (
             <EmptyState

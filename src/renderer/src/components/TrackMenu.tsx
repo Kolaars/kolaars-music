@@ -36,6 +36,7 @@ export function TrackMenu({
   contextIndex
 }: TrackMenuProps): JSX.Element {
   const favorite = useIsFavorite(track.id)
+  const inLibrary = useApp((state) => state.userTracks.some((item) => item.id === track.id))
   const playlists = useApp((state) => state.playlists)
   const live = useApp((state) => state.catalogIndex.get(track.id))
   const [playlistOpen, setPlaylistOpen] = useState(false)
@@ -44,6 +45,7 @@ export function TrackMenu({
   const items = useMemo<MenuItemSpec[]>(() => {
     const list: MenuItemSpec[] = []
     const blocked = isExternalBlocked(live ?? track)
+    const external = Boolean(track.external) || track.source === 'external'
 
     list.push(
       blocked
@@ -77,6 +79,14 @@ export function TrackMenu({
       onSelect: () => usePlayer.getState().addToQueue(track, 'end')
     })
 
+    if (external && !inLibrary) {
+      list.push({
+        label: t('Добавить в библиотеку'),
+        icon: 'library',
+        onSelect: () => void useApp.getState().addToLibrary(track)
+      })
+    }
+
     list.push({
       label: favorite ? t('Убрать из избранного') : t('В избранное'),
       icon: favorite ? 'heart-filled' : 'heart',
@@ -92,8 +102,6 @@ export function TrackMenu({
 
     // An external track's identifier is a provider id, not an archive
     // identifier: it has no album page in this app, and no file to download.
-    const external = Boolean(track.external) || track.source === 'external'
-
     if (track.identifier && !external) {
       list.push({
         label: t('Перейти к альбому'),
@@ -145,7 +153,7 @@ export function TrackMenu({
     }
 
     return list
-  }, [track, live, favorite, context, contextIndex])
+  }, [track, live, favorite, inLibrary, context, contextIndex])
 
   const addTo = async (playlistId: string): Promise<void> => {
     await useApp.getState().addTracksToPlaylist(playlistId, [track])

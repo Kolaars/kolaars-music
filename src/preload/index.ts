@@ -40,6 +40,7 @@ import type {
   SearchResultPage,
   Settings,
   SessionState,
+  SourcePlaylistImport,
   SourceSearchQuery,
   SourcesStatus,
   Track
@@ -235,7 +236,9 @@ const api: KolaarsApi = {
       invoke(CH.sourcesClearCredential, provider),
     search: (query: SourceSearchQuery): Promise<SearchResultPage<Track>> =>
       invoke(CH.sourcesSearch, query),
-    resolve: (trackId: string): Promise<Track | null> => invoke(CH.sourcesResolve, trackId)
+    resolve: (trackId: string): Promise<Track | null> => invoke(CH.sourcesResolve, trackId),
+    importPlaylist: (provider: ExternalProvider, url: string): Promise<SourcePlaylistImport> =>
+      invoke(CH.sourcesImportPlaylist, provider, url)
   },
 
   local: {

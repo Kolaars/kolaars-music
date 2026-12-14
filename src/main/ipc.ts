@@ -12,6 +12,7 @@ import path from 'node:path'
 import { CH, EV } from '@shared/ipc'
 import { resolveLocale, setLocale, t } from '@shared/i18n'
 import { makeId } from '@shared/defaults'
+import { parseYouTubePlaylistUrl } from '@shared/external'
 import type { LogSnapshot, RendererLogReport } from '@shared/api'
 import type {
   DiscordPresence,
@@ -24,6 +25,7 @@ import type {
   SearchResultPage,
   Settings,
   SessionState,
+  SourcePlaylistImport,
   SourceSearchQuery,
   SourcesStatus,
   Track
@@ -59,7 +61,7 @@ import {
   searchArchive
 } from './providers/archive'
 import { lrclibGet, lrclibSearch, wikisourceFetch, wikisourceSearch } from './providers/lyrics'
-import { fetchYouTubeTrack, searchYouTube } from './providers/youtube'
+import { fetchYouTubeTrack, importYouTubePlaylist, searchYouTube } from './providers/youtube'
 import { fetchSoundCloudTrack, searchSoundCloud } from './providers/soundcloud'
 import {
   clearCredential,
@@ -94,6 +96,27 @@ let getWindow: () => BrowserWindow | null = () => null
 
 /** Tracks that the user asked to download, kept so the library can be updated. */
 const downloadOrigins = new Map<string, Track>()
+
+/**
+ * Checks that an external provider may be called and returns its decrypted
+ * key. Search and playlist import share this so both explain a missing key or
+ * a switched-off source in exactly the same words.
+ */
+async function providerKey(provider: ExternalProvider): Promise<string> {
+  const db = await store.loadDb()
+  if (!db.settings.onlineProviders) throw new Error(t('Онлайн-источники отключены в настройках'))
+  if (!db.settings.providers[provider]) throw new Error(t('Этот источник выключен в настройках'))
+
+  const key = await getCredential(provider)
+  if (!key) {
+    throw new Error(
+      provider === 'youtube'
+        ? t('Сначала добавьте ключ YouTube Data API на экране «Источники»')
+        : t('Сначала добавьте SoundCloud client_id на экране «Источники»')
+    )
+  }
+  return key
+}
 
 function send(channel: string, payload: unknown): void {
   getWindow()?.webContents.send(channel, payload)
@@ -691,21 +714,9 @@ export function registerIpc(windowGetter: () => BrowserWindow | null): void {
   handle(
     CH.sourcesSearch,
     async (_event, query: SourceSearchQuery): Promise<SearchResultPage<Track>> => {
-      const db = await store.loadDb()
-      if (!db.settings.onlineProviders) throw new Error(t('Онлайн-источники отключены в настройках'))
-
       const provider = query?.provider
       if (provider !== 'youtube' && provider !== 'soundcloud') throw new Error(t('Неизвестный источник'))
-      if (!db.settings.providers[provider]) throw new Error(t('Этот источник выключен в настройках'))
-
-      const key = await getCredential(provider)
-      if (!key) {
-        throw new Error(
-          provider === 'youtube'
-            ? t('Сначала добавьте ключ YouTube Data API на экране «Источники»')
-            : t('Сначала добавьте SoundCloud client_id на экране «Источники»')
-        )
-      }
+      const key = await providerKey(provider)
 
       const text = String(query.text ?? '')
       if (!text.trim()) return { items: [], page: 1, pageSize: query.pageSize ?? 24, total: 0, hasMore: false }
@@ -714,6 +725,21 @@ export function registerIpc(windowGetter: () => BrowserWindow | null): void {
       return provider === 'youtube'
         ? searchYouTube(key, request)
         : searchSoundCloud(key, request)
+    }
+  )
+
+  handle(
+    CH.sourcesImportPlaylist,
+    async (_event, provider: ExternalProvider, url: string): Promise<SourcePlaylistImport> => {
+      if (provider !== 'youtube') {
+        throw new Error(t('Импорт плейлиста поддерживается только для YouTube'))
+      }
+      const playlistId = parseYouTubePlaylistUrl(String(url ?? ''))
+      if (!playlistId) {
+        throw new Error(t('Нужна ссылка на плейлист YouTube вида youtube.com/playlist?list=…'))
+      }
+      const key = await providerKey('youtube')
+      return importYouTubePlaylist(key, playlistId)
     }
   )
 

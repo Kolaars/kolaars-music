@@ -22,6 +22,7 @@ import type {
   SearchResultPage,
   Settings,
   SessionState,
+  SourcePlaylistImport,
   SourceSearchQuery,
   SourcesStatus,
   Track
@@ -308,6 +309,7 @@ export interface KolaarsApi {
     clearCredential: (provider: ExternalProvider) => Promise<SourcesStatus>
     search: (query: SourceSearchQuery) => Promise<SearchResultPage<Track>>
     resolve: (trackId: string) => Promise<Track | null>
+    importPlaylist: (provider: ExternalProvider, url: string) => Promise<SourcePlaylistImport>
   }
 
   local: {
