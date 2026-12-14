@@ -99,7 +99,13 @@ export const CH = {
   updateStatus: 'update:status',
   updateCheck: 'update:check',
   updateDownload: 'update:download',
-  updateInstall: 'update:install'
+  updateInstall: 'update:install',
+
+  /* local diagnostics */
+  logInfo: 'logs:info',
+  logOpen: 'logs:open',
+  logClear: 'logs:clear',
+  logWrite: 'logs:write'
 } as const
 
 export type Channel = (typeof CH)[keyof typeof CH]

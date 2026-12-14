@@ -23,6 +23,7 @@ import { resolveDownloadDir, restoreDownloads } from './downloads'
 import { CONTENT_SECURITY_POLICY } from './csp'
 import { startRendererServer, type RendererServer } from './rendererServer'
 import { configureUpdates, setAutoCheckEnabled, stopUpdates } from './updates'
+import { installDiagnostics } from './log'
 
 const isDev = !app.isPackaged
 const APP_ID = 'com.kolaars.music'
@@ -215,6 +216,8 @@ if (!app.requestSingleInstanceLock()) {
 
     const db = await store.loadDb()
     setLocale(resolveLocale(db.settings.language, app.getLocale()))
+    // Profile is loaded now: route crash reports into its local log.
+    installDiagnostics()
     await restoreDownloads(resolveDownloadDir(db.settings.downloadDir))
 
     configureUpdates(() => mainWindow)

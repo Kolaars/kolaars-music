@@ -12,6 +12,7 @@ import path from 'node:path'
 import { CH, EV } from '@shared/ipc'
 import { resolveLocale, setLocale, t } from '@shared/i18n'
 import { makeId } from '@shared/defaults'
+import type { LogSnapshot, RendererLogReport } from '@shared/api'
 import type {
   DiscordPresence,
   DiscordRpcStatus,
@@ -83,6 +84,7 @@ import {
 } from '@shared/tracklist'
 import { importTrackList } from './importList'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoCheckEnabled, updateStatus } from './updates'
+import { clearLogs, logError, logSnapshot, openLogs, reportRendererError } from './log'
 
 /* ------------------------------------------------------------------ */
 /* Plumbing                                                            */
@@ -107,6 +109,7 @@ function handle<Args extends unknown[], R>(
       return { ok: true as const, data }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
+      logError('ipc', err, channel)
       console.error(`[ipc] ${channel}: ${message}`)
       return { ok: false as const, error: message }
     }
@@ -153,6 +156,14 @@ export function registerIpc(windowGetter: () => BrowserWindow | null): void {
       lyricsPack: PACK_INFO
     }
   })
+
+  handle(CH.logInfo, (): LogSnapshot => logSnapshot())
+
+  handle(CH.logOpen, (): Promise<boolean> => openLogs())
+
+  handle(CH.logClear, (): LogSnapshot => clearLogs())
+
+  handle(CH.logWrite, (_event, report: RendererLogReport): boolean => reportRendererError(report))
 
   handle(CH.openExternal, async (_event, rawUrl: string) => {
     const url = String(rawUrl ?? '')

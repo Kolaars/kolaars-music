@@ -698,4 +698,11 @@ export const EN: Record<string, string> = {
   "GitHub ответил ошибкой {0}": "GitHub returned error {0}",
   "На GitHub нет опубликованного выпуска": "There is no published release on GitHub",
   "Обновления недоступны в этой сборке": "Updates are unavailable in this build",
+  "Диагностика": "Diagnostics",
+  "Локальный журнал ошибок — без отправки куда-либо": "Local error log — never sent anywhere",
+  "Журнал ошибок": "Error log",
+  "Сюда попадают необработанные ошибки приложения. Файл лежит в папке профиля и никуда не отправляется.": "Unhandled app errors are recorded here. The file stays in the profile folder and is never sent anywhere.",
+  "Открыть папку": "Open folder",
+  "Размер": "Size",
+  "Старые записи удаляются автоматически, чтобы журнал не занимал много места": "Older entries are removed automatically so the log cannot grow without bound",
 }

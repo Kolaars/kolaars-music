@@ -63,6 +63,33 @@ export interface AppInfo {
   lyricsPack: { name: string; version: string; license: string; note: string; count: number }
 }
 
+/** One file in the local diagnostics log, kept inside the active profile. */
+export interface LogFileInfo {
+  name: string
+  size: number
+  modifiedAt: number
+}
+
+/** Where the error log lives and how much space it currently uses. */
+export interface LogSnapshot {
+  dir: string
+  file: string
+  files: LogFileInfo[]
+  totalBytes: number
+  maxBytes: number
+  maxFiles: number
+}
+
+/** An uncaught renderer error forwarded to the main process for the log. */
+export interface RendererLogReport {
+  scope?: string
+  message: string
+  stack?: string | null
+  source?: string | null
+  line?: number | null
+  column?: number | null
+}
+
 /** Download progress reported by the updater, in bytes. */
 export interface UpdateProgress {
   /** Whole percent, 0–100. */
@@ -174,6 +201,14 @@ export interface KolaarsApi {
     /** Quits, installs the downloaded release and starts the app again. */
     install: () => Promise<boolean>
     onStatus: (cb: (status: UpdateStatus) => void) => () => void
+  }
+
+  /** Local diagnostics log: never uploaded, only shown when the user asks. */
+  logs: {
+    info: () => Promise<LogSnapshot>
+    open: () => Promise<boolean>
+    clear: () => Promise<LogSnapshot>
+    report: (report: RendererLogReport) => Promise<boolean>
   }
 
   store: {

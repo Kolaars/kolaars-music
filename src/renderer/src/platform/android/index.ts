@@ -17,6 +17,7 @@ import type {
   ImportOutcome,
   KolaarsApi,
   LibrarySnapshot,
+  LogSnapshot,
   ProfilesState,
   ShelfDescriptor,
   UpdateStatus
@@ -412,6 +413,30 @@ export function createAndroidApi(): KolaarsApi {
       }),
       install: async () => false,
       onStatus: () => () => undefined
+    },
+
+    logs: {
+      // The desktop diagnostics file is an Electron main-process feature. The
+      // Android settings card is hidden, so these stubs only satisfy the
+      // shared API and never pretend to have written a file.
+      info: async (): Promise<LogSnapshot> => ({
+        dir: '',
+        file: '',
+        files: [],
+        totalBytes: 0,
+        maxBytes: 0,
+        maxFiles: 0
+      }),
+      open: async () => false,
+      clear: async (): Promise<LogSnapshot> => ({
+        dir: '',
+        file: '',
+        files: [],
+        totalBytes: 0,
+        maxBytes: 0,
+        maxFiles: 0
+      }),
+      report: async () => false
     },
 
     store: {

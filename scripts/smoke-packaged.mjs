@@ -270,7 +270,11 @@ const CHECKS = [
     "document.querySelector('.playerbar__title')?.textContent?.trim() === 'Ничего не играет'"
   ],
   ['no page overflows the window horizontally', 'document.documentElement.scrollWidth <= window.innerWidth + 2'],
-  ['preload bridge is exposed', "typeof window.kolaars?.local?.importPaths === 'function'"]
+  ['preload bridge is exposed', "typeof window.kolaars?.local?.importPaths === 'function'"],
+  [
+    'local diagnostics log is reachable in the packaged app',
+    "window.kolaars.logs.info().then((info) => !!info.file && info.maxFiles === 5).catch(() => false)"
+  ]
 ]
 
 async function main() {

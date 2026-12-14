@@ -288,6 +288,18 @@ const CHECKS = [
     })`
   },
   {
+    name: 'the local diagnostics log accepts renderer reports',
+    expression: `(async () => {
+      const before = await window.kolaars.logs.info()
+      const written = await window.kolaars.logs.report({
+        scope: 'smoke',
+        message: 'diagnostics probe'
+      })
+      const after = await window.kolaars.logs.info()
+      return written === true && !!after.file && after.totalBytes > before.totalBytes
+    })()`
+  },
+  {
     name: 'title bar + window controls are rendered',
     expression: "!!document.querySelector('.titlebar') && document.querySelectorAll('.titlebar button').length >= 3"
   },
@@ -413,8 +425,8 @@ const INTERACTIONS = [
       items.find((i) => (i.textContent ?? '').includes('Настройки'))?.click()
     })()`,
     assert:
-      "!!document.querySelector('.page--settings') && [...document.querySelectorAll('.panel')].some((panel) => (panel.textContent ?? '').includes('Обновления') && !!panel.querySelector('.switch'))",
-    assertName: '.page--settings is on screen with the updates panel'
+      "!!document.querySelector('.page--settings') && [...document.querySelectorAll('.panel')].some((panel) => (panel.textContent ?? '').includes('Обновления') && !!panel.querySelector('.switch')) && [...document.querySelectorAll('.panel')].some((panel) => (panel.textContent ?? '').includes('Диагностика'))",
+    assertName: '.page--settings is on screen with the updates and diagnostics panels'
   },
   {
     name: 'the sources view renders its connection panel',

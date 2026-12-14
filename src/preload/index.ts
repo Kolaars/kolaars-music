@@ -16,7 +16,9 @@ import type {
   ImportOutcome,
   KolaarsApi,
   LibrarySnapshot,
+  LogSnapshot,
   ProfilesState,
+  RendererLogReport,
   ShelfDescriptor,
   UpdateStatus,
   WikisourceHit
@@ -50,7 +52,9 @@ export type {
   ImportOutcome,
   KolaarsApi,
   LibrarySnapshot,
+  LogSnapshot,
   ProfilesState,
+  RendererLogReport,
   ShelfDescriptor,
   UpdateStatus,
   WikisourceHit
@@ -109,6 +113,13 @@ const api: KolaarsApi = {
     install: (): Promise<boolean> => invoke(CH.updateInstall),
     onStatus: (cb: (status: UpdateStatus) => void): (() => void) =>
       subscribe(EV.updateStatus, cb)
+  },
+
+  logs: {
+    info: (): Promise<LogSnapshot> => invoke(CH.logInfo),
+    open: (): Promise<boolean> => invoke(CH.logOpen),
+    clear: (): Promise<LogSnapshot> => invoke(CH.logClear),
+    report: (report: RendererLogReport): Promise<boolean> => invoke(CH.logWrite, report)
   },
 
   store: {

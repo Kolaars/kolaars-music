@@ -212,12 +212,13 @@ npm run smoke       # сборка + автоматический тест ин�
 | `npm run start` | Просмотр production-сборки через `electron-vite preview`. |
 | `npm run build` | Сборка main, preload и renderer в каталог `out/`. |
 | `npm run typecheck` | Проверка типов (`typecheck:node` + `typecheck:web`). |
-| `npm test` | Все юнит-проверки без Electron (`test:tracklist`, `test:covers`, `test:names`, `test:range`, `test:fixtures`, `test:discord`, `test:tags`, `test:i18n`, `test:updates`). |
+| `npm test` | Все юнит-проверки без Electron (`test:tracklist`, `test:covers`, `test:names`, `test:range`, `test:fixtures`, `test:logs`, `test:discord`, `test:tags`, `test:i18n`, `test:updates`). |
 | `npm run test:tracklist` | Юнит-проверки разбора списков треков и экспорта плейлистов. |
 | `npm run test:covers` | Юнит-проверки поиска обложек рядом с аудиофайлом. |
 | `npm run test:names` | Юнит-проверки восстановления символов, запрещённых в именах файлов. |
 | `npm run test:range` | Юнит-проверки разбора `Range`-заголовков для `kmedia://` (перемотка локальных файлов). |
 | `npm run test:fixtures` | Проверка локального fixture-сервера: формы ответов архива, `Range`, обложки и режимы ошибок. |
+| `npm run test:logs` | Проверка локального журнала ошибок: запись, ротация, очистка и пределы размера. |
 | `npm run test:discord` | Юнит-проверки кнопок Discord Rich Presence и правил доступа к ним. |
 | `npm run test:tags` | Юнит-проверки чтения тегов и обложек из аудиофайлов. |
 | `npm run test:i18n` | Проверка полноты английского словаря, placeholder'ов и отсутствия кириллицы. |
@@ -313,6 +314,10 @@ M3U, нормализацию для сопоставления и кругов�
 числовые сегменты, pre-release, метаданные сборки). Ошибка здесь означала бы либо
 пропущенное обновление, либо бесконечный цикл установки одной и той же версии.
 
+`npm run test:logs` проверяет локальный журнал ошибок из `src/main/logStore.ts`: запись
+в файл, обрезку длинных сообщений, ротацию с ограничением числа файлов и очистку, которая
+не трогает посторонние файлы в папке.
+
 Все группы запускаются одной командой `npm test`.
 
 `npm run smoke` собирает приложение, запускает настоящий Electron с включённой отладкой по
@@ -374,6 +379,10 @@ npm run smoke:packaged          # или: node scripts/smoke-packaged.mjs --exe=
 то есть профиль целиком переносится копированием одной папки.
 Обложка, лежащая рядом с треком, не копируется в профиль: на неё просто ссылаются.
 
+В `logs/` лежит локальный журнал ошибок (`kolaars.log` и до четырёх архивных файлов).
+Он никуда не отправляется автоматически: открыть папку или очистить журнал можно в
+**Настройки → Диагностика**. Старые записи удаляются сами, поэтому журнал не растёт бесконечно.
+
 Список профилей и активный профиль хранит небольшой реестр `profiles.json` в корне
 каталога данных. Если каталог остался от версии без профилей (файл `kolaars.json` лежал в
 корне), при первом запуске он переносится в профиль «Основной» — существующая библиотека не
@@ -396,6 +405,8 @@ src/
     index.ts         # окно, схема kmedia://, CSP, жизненный цикл
     ipc.ts           # все IPC-обработчики
     db.ts            # JSON-документ: атомарно + debounce
+    log.ts           # ошибки процессов в локальный журнал (без отправки)
+    logStore.ts      # запись, ротация и очистка файла журнала
     media.ts         # протокол kmedia:// со списком разрешённых путей
     http.ts          # fetch с таймаутами, ретраями и LRU-кэшем
     localFiles.ts    # импорт файлов и папок, чтение тегов и обложек
@@ -506,6 +517,8 @@ npm run dist:nsis      # NSIS installer          → release/
   sync with the Russian source strings.
 * Tests and smoke runs use a deterministic local stand-in for the Internet Archive
   (`scripts/fixtures/server.mjs`); the real archive is opt-in via `npm run smoke:live`.
+* Crash reports go to a local, rotated `logs/kolaars.log` inside the active profile. They are
+  never uploaded; **Settings → Diagnostics** reveals the folder or clears the files.
 * The packaged UI is served by a built-in HTTP server bound to **`127.0.0.1` only**
   (ports 41723–41727). Official YouTube embeds need a normal HTTP origin and referrer;
   a `file://` page is rejected with error 153. The server exposes nothing but the app's

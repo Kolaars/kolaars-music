@@ -1,6 +1,7 @@
 /** Settings — theme, playback, sources and local data. */
 
 import { useEffect, useState, type JSX } from 'react'
+import type { LogSnapshot } from '@shared/api'
 import type { DiscordRpcStatus, LanguageSetting, Profile, ThemeMode } from '@shared/types'
 import { DEFAULT_FORMAT_PRIORITY } from '@shared/defaults'
 import { api } from '../lib/api'
@@ -275,6 +276,8 @@ export function SettingsView(): JSX.Element {
 
       {isAndroid ? null : <UpdatesCard />}
 
+      {isAndroid ? null : <LogsCard />}
+
       <SectionCard icon="shield" title={t('Правовая информация')} description={t('Лицензии, источники и благодарности')}>
         <Field label={t('Код приложения')} hint={t('Kolaars Music распространяется под лицензией MIT')}>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setRoute({ name: 'about' })}>
@@ -443,6 +446,91 @@ function UpdatesCard(): JSX.Element {
           {t('Проверка обращается только к публичным релизам на GitHub. Если сеть недоступна, попробуйте позже или откройте страницу релиза вручную.')}
         </p>
       ) : null}
+    </SectionCard>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Diagnostics                                                         */
+/* ------------------------------------------------------------------ */
+
+function LogsCard(): JSX.Element {
+  const [snapshot, setSnapshot] = useState<LogSnapshot | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const refresh = async (): Promise<void> => {
+    try {
+      setSnapshot(await api.logs.info())
+    } catch {
+      /* the previous value, if any, is still better than an empty card */
+    }
+  }
+
+  useEffect(() => {
+    void refresh()
+  }, [])
+
+  const openFolder = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.logs.open()
+    } catch {
+      /* if the system file manager refuses, the folder path is still shown */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const clear = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      setSnapshot(await api.logs.clear())
+    } catch {
+      /* keep the previous snapshot; nothing was deleted */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SectionCard
+      icon="shield"
+      title={t('Диагностика')}
+      description={t('Локальный журнал ошибок — без отправки куда-либо')}
+    >
+      <Field
+        label={t('Журнал ошибок')}
+        hint={t('Сюда попадают необработанные ошибки приложения. Файл лежит в папке профиля и никуда не отправляется.')}
+      >
+        <div className="field__row">
+          <span className="field__path" title={snapshot?.file}>
+            {snapshot?.dir ?? '—'}
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            disabled={busy || !snapshot}
+            onClick={() => void openFolder()}
+          >
+            <Icon name="external" size={15} />
+            {t('Открыть папку')}</button>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            disabled={busy || !snapshot || snapshot.totalBytes === 0}
+            onClick={() => void clear()}
+          >
+            <Icon name="trash" size={15} />
+            {t('Очистить')}</button>
+        </div>
+      </Field>
+
+      <Field
+        label={t('Размер')}
+        hint={t('Старые записи удаляются автоматически, чтобы журнал не занимал много места')}
+      >
+        <span className="badge">{snapshot ? formatBytes(snapshot.totalBytes) : '—'}</span>
+      </Field>
     </SectionCard>
   )
 }
