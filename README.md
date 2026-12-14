@@ -63,6 +63,7 @@ Kolaars Music — настольное приложение-музыкальны
 - [Источники](docs/sources.md) — YouTube Music и SoundCloud, ключи и импорт плейлиста.
 - [Тексты](docs/lyrics.md) — сборник, LRCLIB, Wikisource и мастерская.
 - [Данные и лицензии](docs/data.md) — что лежит в репозитории и чего приложение не делает.
+- [Приватность](docs/privacy.md) — что хранится локально и какие сервисы получают запросы.
 - [Архитектура](docs/architecture.md), [Discord RPC](docs/discord-rpc.md),
   [Android](docs/android.md).
 
