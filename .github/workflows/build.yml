@@ -80,10 +80,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Full Windows build, produced for version tags.
+  # Full Windows build, produced for version tags. A manual dispatch also
+  # builds it, so the packaging path can be checked without cutting a release.
   dist:
     name: dist (windows)
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
