@@ -7,6 +7,7 @@
 [![Electron 44](https://img.shields.io/badge/Electron-44-47848F.svg)](https://www.electronjs.org/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev/)
 [![Telegram](https://img.shields.io/badge/Telegram-%40kolaars__music-26A5E4.svg?logo=telegram&logoColor=white)](https://t.me/kolaars_music)
+[![CI](https://github.com/Kolaars/kolaars-music/actions/workflows/build.yml/badge.svg)](https://github.com/Kolaars/kolaars-music/actions/workflows/build.yml)
 
 Kolaars Music — настольное приложение-музыкальный сервис без регистрации, аккаунтов и
 телеметрии. Вся музыка — общественное достояние или Creative Commons из Internet Archive,
